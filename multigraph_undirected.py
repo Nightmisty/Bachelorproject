@@ -1034,10 +1034,10 @@ if show_in_and_out == True:
     )
     
 
-    convergance = True
-    if convergance == True:
-        Graph, S, T = create_ring_of_cliques(5, 16)
-        results, all_strains, all_expected_changes = convergance_analysis(
+convergance = True
+if convergance == True:
+    Graph, S, T = create_ring_of_cliques(5, 16)
+    results, all_strains, all_expected_changes = convergance_analysis(
                 Graph, S, T,
                 chains=30,
                 rounds=5000,
