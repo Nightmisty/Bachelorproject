@@ -9,6 +9,8 @@ import json
 import pandas as pd
 from fractions import Fraction
 from math import isclose
+import time
+from scipy.stats import t
 
 
 def create_ring_of_cliques(cliquenumbers: int, cliquesize: int = 5):
@@ -312,9 +314,9 @@ def generate_all_cuts(Graph: networkx.MultiDiGraph):
 
 def search_easteregg(
     Graph: networkx.MultiDiGraph,
-    rounds=90,
+    rounds=200,
     samples=1000,
-    max_positive=15,
+    max_positive=120,
     max_cuts=None
 ):
     original_Graph = Graph.copy()
@@ -327,10 +329,10 @@ def search_easteregg(
         # Only consider cuts with initially low cut strain
         initial_strain, _, _ = cut_strain_div8(S, T, original_Graph)
 
-        initial_cut_size = cut_size(S, T, original_Graph)
+        #initial_cut_size = cut_size(S, T, original_Graph)
 
-        if initial_cut_size < 7.5 * min(len(S), len(T)):
-            continue
+        #if initial_cut_size < 7.5 * min(len(S), len(T)):
+            #continue
 
         tested_cuts += 1
 
@@ -430,7 +432,7 @@ def flip_specific_edges(Graph: networkx.MultiDiGraph, old_edges, new_edges):
     return result
 
 
-def load_history(filename="found_cut_multi_div8.json"):
+def load_history(filename="found_cut_multi_div8_10,16_200flips.json"):
     with open(filename, encoding="utf-8") as file:
         data = json.load(file)
     Graph = networkx.MultiDiGraph()
@@ -442,7 +444,7 @@ def load_history(filename="found_cut_multi_div8.json"):
     return Graph, set(data["S"]), set(data["T"]), data["flip_history"]
 
 
-def replay_flip_history(Graph, S, T, flip_history, samples= 1000):
+def replay_flip_history(Graph, S, T, flip_history, samples= 3000):
 
         current_Graph = Graph.copy()
 
@@ -452,7 +454,9 @@ def replay_flip_history(Graph, S, T, flip_history, samples= 1000):
     # Replay recorded flips
         for step in range(len(flip_history) + 1):
             
-
+            if step == 60:
+                for u,v,k in current_Graph.edges:
+                    print(u,v)
         # Actual mean cut strain
             strain, _, _ = cut_strain_div8(S, T, current_Graph)
             cut_strain_means.append(float(strain))
@@ -584,13 +588,14 @@ if __name__ == "__main__":
     search = False
 
 
-    Graph, S, T = create_ring_of_cliques(5,16)
-
+    Graph, S, T = create_ring_of_cliques(10,16)
+    for i in range(200):
+        Graph,_,_ = flip_edge(Graph)
 
     if search == True:
         result = search_easteregg(Graph)
 
-        strain, expected_changes = flip_chain_simulation_for_changes(Graph, S, T,rounds=300,samples=1000)
+        #strain, expected_changes = flip_chain_simulation_for_changes(Graph, S, T,rounds=300,samples=1000)
         if result is not None and result != 0:
 
             # Save initial graph, cut and flip sequence
@@ -607,11 +612,11 @@ if __name__ == "__main__":
                 "flip_history": result["flip_history"]
             }
 
-            with open("found_cut_multi_div8.json", "w", encoding="utf-8") as file:
+            with open("found_cut_multi_div8_10,16_200flips.json", "w", encoding="utf-8") as file:
                 json.dump(documentation, file, indent=2)
 
             # Save strain development
-            with open("strain_development_multi_div8.csv", "w", newline="") as file:
+            with open("strain_development_multi_div8__10,16_200flips.csv", "w", newline="") as file:
                 writer = csv.writer(file)
 
                 writer.writerow([
@@ -639,7 +644,7 @@ if __name__ == "__main__":
             plt.axhline(0, color="black", linestyle="--")
             plt.xlabel("Flip step")
             plt.ylabel("Expected change in cut strain")
-            plt.title("Expected cut strain change over 90 flips")
+            plt.title("Expected cut strain change over 200 flips")
             plt.legend()
             plt.tight_layout()
             plt.show()
@@ -664,7 +669,7 @@ if __name__ == "__main__":
         plt.axhline(0, color="black", linestyle="--")
         plt.xlabel("Flip step")
         plt.ylabel("Actual cut strain")
-        plt.title("Actual cut strain change over 90 flips")
+        plt.title("Actual cut strain change over 200 flips")
         plt.legend()
         plt.tight_layout()
         plt.show()
@@ -679,7 +684,7 @@ if __name__ == "__main__":
         plt.axhline(0, color="black", linestyle="--")
         plt.xlabel("Flip step")
         plt.ylabel("Expected change in cut strain")
-        plt.title("Expected cut strain change over 90 flips")
+        plt.title("Expected cut strain change over 200 flips")
         plt.legend()
         plt.tight_layout()
         plt.show()
@@ -693,9 +698,300 @@ if __name__ == "__main__":
         strain, contribution_S45, contribution_T45, interaction45 = (
         plot_expected_changes(
             Graph, S, T, flip_history,
-            step=70,
+            step=100,
             repetitions=20,
             samples=10000
         )
     )
+    
+
+    def convergance_analysis(
+    Graph, S, T,
+    chains=30,
+    rounds=5000,
+    samples=2000,
+    measurement_interval=50
+):
+
+        # Messzeitpunkte festlegen
+        steps = list(range(0, rounds + 1, measurement_interval))
+
+        # Speicher für die Ergebnisse aller Chains
+        all_strains = numpy.zeros((chains, len(steps)))
+        all_expected_changes = numpy.zeros((chains, len(steps)))
+
+        start_time = time.perf_counter()
+
+        total_measurements = chains * len(steps)
+        completed_measurements = 0
+
+        # Unabhängige Flip-Chains
+        for chain in range(chains):
+
+            # Jede Chain startet beim ursprünglichen Graphen
+            current_Graph = Graph.copy()
+
+            measurement_index = 0
+
+            print(f"\nStarting chain {chain + 1}/{chains}")
+
+            for step in range(rounds + 1):
+
+                # Nur alle 50 Flips messen
+                if step % measurement_interval == 0:
+
+                    # Tatsächlicher Cut Strain
+                    strain, _, _ = cut_strain_div8(
+                        S, T, current_Graph
+                    )
+
+                    # Erwartete Cut-Strain-Veränderung
+                    expected_change = expected_cut_strain_change(
+                        current_Graph, S, T, samples
+                    )
+
+                    # Ergebnisse speichern
+                    all_strains[chain, measurement_index] = strain
+
+                    all_expected_changes[
+                        chain, measurement_index
+                    ] = expected_change
+
+                    measurement_index += 1
+                    completed_measurements += 1
+
+                    # Laufzeit und geschätzte Restlaufzeit
+                    elapsed = time.perf_counter() - start_time
+
+                    average_time = (
+                        elapsed / completed_measurements
+                    )
+
+                    remaining_time = average_time * (
+                        total_measurements
+                        - completed_measurements
+                    )
+
+                    print(
+                        f"Chain {chain + 1}/{chains} | "
+                        f"Step {step}/{rounds} | "
+                        f"Strain: {strain:.6f} | "
+                        f"Expected change: {expected_change:.8f} | "
+                        f"Remaining: {remaining_time / 3600:.2f} h"
+                    )
+
+                # Tatsächlichen Flip durchführen
+                if step < rounds:
+
+                    current_Graph, _, _ = flip_edge(
+                        current_Graph
+                    )
+
+        # Mittelwerte über alle Chains
+        mean_strains = numpy.mean(
+            all_strains, axis=0
+        )
+
+        mean_expected_changes = numpy.mean(
+            all_expected_changes, axis=0
+        )
+
+        # Standardabweichungen
+        std_strains = numpy.std(
+            all_strains, axis=0, ddof=1
+        )
+
+        std_expected_changes = numpy.std(
+            all_expected_changes, axis=0, ddof=1
+        )
+
+        # Standardfehler
+        se_strains = std_strains / numpy.sqrt(chains)
+
+        se_expected_changes = (
+            std_expected_changes / numpy.sqrt(chains)
+        )
+
+        # 95%-Konfidenzintervalle
+        critical_value = t.ppf(0.975, df=chains - 1)
+
+        ci_strains = critical_value * se_strains
+
+        ci_expected_changes = (
+            critical_value * se_expected_changes
+        )
+
+        # Ergebnisse aller Chains speichern
+        with open(
+            "convergance_div8_individual_chains.csv",
+            "w",
+            newline=""
+        ) as file:
+
+            writer = csv.writer(file)
+
+            writer.writerow([
+                "chain",
+                "step",
+                "actual_strain",
+                "expected_change"
+            ])
+
+            for chain in range(chains):
+
+                for i, step in enumerate(steps):
+
+                    writer.writerow([
+                        chain + 1,
+                        step,
+                        all_strains[chain, i],
+                        all_expected_changes[chain, i]
+                    ])
+
+        # Zusammengefasste Ergebnisse speichern
+        results = pd.DataFrame({
+
+            "step": steps,
+
+            "mean_strain": mean_strains,
+            "std_strain": std_strains,
+
+            "strain_ci_lower":
+                mean_strains - ci_strains,
+
+            "strain_ci_upper":
+                mean_strains + ci_strains,
+
+            "mean_expected_change":
+                mean_expected_changes,
+
+            "std_expected_change":
+                std_expected_changes,
+
+            "expected_ci_lower":
+                mean_expected_changes - ci_expected_changes,
+
+            "expected_ci_upper":
+                mean_expected_changes + ci_expected_changes
+        })
+
+        results.to_csv(
+            "convergance_div8_summary.csv",
+            index=False
+        )
+
+        # PLOT 1: Erwartete Cut-Strain-Veränderung
+
+        plt.figure(figsize=(14, 7))
+
+        for chain in range(chains):
+
+            plt.plot(
+                steps,
+                all_expected_changes[chain],
+                color="grey",
+                alpha=0.2,
+                linewidth=0.8,
+                label="Individual chains" if chain == 0 else None
+            )
+
+        plt.fill_between(
+            steps,
+            mean_expected_changes - ci_expected_changes,
+            mean_expected_changes + ci_expected_changes,
+            color="blue",
+            alpha=0.2,
+            label="95% confidence interval"
+        )
+
+        plt.plot(
+            steps,
+            mean_expected_changes,
+            color="blue",
+            linewidth=2,
+            label="Mean expected change"
+        )
+
+        plt.axhline(
+            0,
+            color="black",
+            linestyle="--",
+            linewidth=1
+        )
+
+        plt.xlabel("Flip step")
+        plt.ylabel("Expected cut strain change")
+        plt.title("Convergence of Expected Cut Strain Change")
+        plt.legend()
+        plt.grid(alpha=0.2)
+        plt.tight_layout()
+
+        plt.savefig(
+            "convergance_div8_expected_change.png",
+            dpi=300
+        )
+
+        # PLOT 2: Tatsächlicher Cut Strain
+
+        plt.figure(figsize=(14, 7))
+
+        for chain in range(chains):
+
+            plt.plot(
+                steps,
+                all_strains[chain],
+                color="grey",
+                alpha=0.2,
+                linewidth=0.8,
+                label="Individual chains" if chain == 0 else None
+            )
+
+        plt.fill_between(
+            steps,
+            mean_strains - ci_strains,
+            mean_strains + ci_strains,
+            color="blue",
+            alpha=0.2,
+            label="95% confidence interval"
+        )
+
+        plt.plot(
+            steps,
+            mean_strains,
+            color="blue",
+            linewidth=2,
+            label="Mean actual cut strain"
+        )
+
+        plt.xlabel("Flip step")
+        plt.ylabel("Actual cut strain")
+        plt.title("Convergence of Actual Cut Strain")
+        plt.legend()
+        plt.grid(alpha=0.2)
+        plt.tight_layout()
+
+        plt.savefig(
+            "convergance_div8_actual_strain.png",
+            dpi=300
+        )
+
+        total_time = time.perf_counter() - start_time
+
+        print("\nConvergence analysis completed.")
+        print(f"Total runtime: {total_time / 3600:.2f} hours")
+
+        plt.show()
+
+        return results, all_strains, all_expected_changes
+
+    convergance = False
+    if convergance == True:
+        results, all_strains, all_expected_changes = convergance_analysis(
+                Graph, S, T,
+                chains=30,
+                rounds=5000,
+                samples=2000,
+                measurement_interval=50
+            )
+
 
